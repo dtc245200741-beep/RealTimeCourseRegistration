@@ -1,14 +1,33 @@
-
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
-using Registration.API.Data;
+using CourseCapacity.API.Data;
+using CourseCapacity.API.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+// Cấu hình cổng riêng cho gRPC sử dụng HTTP/2
+builder.WebHost.ConfigureKestrel(options =>
+{
+    // REST API - HTTP/1.1
+    options.ListenAnyIP(8080, listenOptions =>
+    {
+        listenOptions.Protocols = HttpProtocols.Http1;
+    });
 
-// Add services to the container.
+    // gRPC - HTTP/2
+    options.ListenAnyIP(8081, listenOptions =>
+    {
+        listenOptions.Protocols = HttpProtocols.Http2;
+    });
+});
+
+// Đăng ký REST API
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-// Configure PostgreSQL database.
+// Đăng ký gRPC Server
+builder.Services.AddGrpc();
+
+// Cấu hình PostgreSQL
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(
         builder.Configuration.GetConnectionString("DefaultConnection")
@@ -17,16 +36,18 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// REST API
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
 app.UseHttpsRedirection();
-
 app.UseAuthorization();
 
 app.MapControllers();
+
+// gRPC endpoint
+app.MapGrpcService<CourseCapacityGrpcService>();
 
 app.Run();

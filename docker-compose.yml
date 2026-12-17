@@ -27,9 +27,29 @@ services:
       ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=CourseRegistrationDb;Username=courseuser;Password=${POSTGRES_PASSWORD}"
     ports:
       - "5101:8080"
+      - "5103:8081"
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - course-registration-network
+
+  registration-api:
+    build:
+      context: ./src/Registration.API
+      dockerfile: Dockerfile
+    image: registration-api:1.0
+    container_name: registration-api
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=CourseRegistrationDb;Username=courseuser;Password=${POSTGRES_PASSWORD}"
+      GrpcSettings__CourseCapacityUrl: "http://course-capacity-api:8081"
+    ports:
+      - "5102:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      course-capacity-api:
+        condition: service_started
     networks:
       - course-registration-network
 

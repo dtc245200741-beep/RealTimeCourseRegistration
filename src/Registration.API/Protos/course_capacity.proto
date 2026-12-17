@@ -1,0 +1,28 @@
+
+syntax = "proto3";
+
+option csharp_namespace = "CourseCapacity.API";
+
+package coursecapacity;
+
+// Dịch vụ quản lý sức chứa lớp học phần
+service CourseCapacityService {
+    // Kiểm tra số chỗ còn lại
+    rpc CheckCapacity (CapacityRequest) returns (CapacityResponse);
+
+    // Giữ chỗ cho sinh viên đăng ký
+    rpc ReserveSeat (CapacityRequest) returns (CapacityResponse);
+
+    // Giải phóng chỗ khi sinh viên hủy đăng ký
+    rpc ReleaseSeat (CapacityRequest) returns (CapacityResponse);
+}
+
+message CapacityRequest {
+    int32 course_section_id = 1;
+}
+
+message CapacityResponse {
+    bool success = 1;
+    int32 remaining_seats = 2;
+    string message = 3;
+}

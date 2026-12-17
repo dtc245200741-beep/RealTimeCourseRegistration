@@ -25,3 +25,6 @@ Thumbs.db
 
 # Database backups
 *.dump
+
+# NuGet package cache
+**/.nuget/
