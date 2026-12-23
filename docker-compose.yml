@@ -20,7 +20,30 @@ services:
     networks:
       - course-registration-network
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: course-registration-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - course-registration-network
+
   course-capacity-api:
+    build:
+      context: ./src/CourseCapacity.API
+      dockerfile: Dockerfile
     image: course-capacity-api:1.0
     container_name: course-capacity-api
     environment:
@@ -39,10 +62,14 @@ services:
       context: ./src/Registration.API
       dockerfile: Dockerfile
     image: registration-api:1.0
-    container_name: registration-api
+    container_name: course-registration-api
     environment:
       ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=CourseRegistrationDb;Username=courseuser;Password=${POSTGRES_PASSWORD}"
       GrpcSettings__CourseCapacityUrl: "http://course-capacity-api:8081"
+      RabbitMQ__HostName: "rabbitmq"
+      RabbitMQ__Port: "5672"
+      RabbitMQ__UserName: ${RABBITMQ_DEFAULT_USER}
+      RabbitMQ__Password: ${RABBITMQ_DEFAULT_PASS}
     ports:
       - "5102:8080"
     depends_on:
@@ -50,6 +77,29 @@ services:
         condition: service_healthy
       course-capacity-api:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - course-registration-network
+
+  notification-service:
+    build:
+      context: ./src/Notification.Service
+      dockerfile: Dockerfile
+    image: notification-service:1.0
+    container_name: notification-service
+    environment:
+      RabbitMQ__HostName: "rabbitmq"
+      RabbitMQ__Port: "5672"
+      RabbitMQ__UserName: ${RABBITMQ_DEFAULT_USER}
+      RabbitMQ__Password: ${RABBITMQ_DEFAULT_PASS}
+      RabbitMQ__VirtualHost: "/"
+    ports:
+      - "5104:8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
     networks:
       - course-registration-network
 
@@ -64,3 +114,5 @@ volumes:
 
   course_registration_data:
     external: true
+
+  rabbitmq_data:

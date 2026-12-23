@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Registration.API.Data;
 using Registration.API.Services;
+using Registration.API.Events;
 
 namespace Registration.API.Controllers
 {
@@ -14,13 +15,16 @@ namespace Registration.API.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly CourseCapacityGrpcClient _grpcClient;
+        private readonly RabbitMQPublisher _rabbitMQPublisher;
 
         public RegistrationsController(
             ApplicationDbContext context,
-            CourseCapacityGrpcClient grpcClient)
+            CourseCapacityGrpcClient grpcClient,
+            RabbitMQPublisher rabbitMQPublisher)
         {
             _context = context;
             _grpcClient = grpcClient;
+            _rabbitMQPublisher = rabbitMQPublisher;
         }
 
         // GET: /students/1/registrations
@@ -153,6 +157,16 @@ namespace Registration.API.Controllers
                 _context.CourseRegistrations.Add(registration);
                 await _context.SaveChangesAsync();
 
+                // 5. Gửi sự kiện đăng ký thành công đến RabbitMQ
+                await _rabbitMQPublisher.PublishRegistrationCreatedAsync(
+                    new RegistrationCreatedEvent
+                    {
+                        RegistrationId = registration.Id,
+                        StudentId = registration.StudentId,
+                        CourseSectionId = registration.CourseSectionId,
+                        RegisteredAt = registration.RegisteredAt
+                    });
+
                 return Ok(new
                 {
                     message = "Đăng ký học phần thành công.",
@@ -166,17 +180,27 @@ namespace Registration.API.Controllers
             }
             catch (Exception ex)
             {
-                // 5. Hoàn trả chỗ nếu đã giữ chỗ nhưng lưu thất bại
+                // Không hoàn trả chỗ nếu dữ liệu đã được lưu thành công.
+                // Tránh làm sai số lượng chỗ khi RabbitMQ gặp sự cố.
                 if (seatReserved)
                 {
-                    try
+                    var registrationSaved = await _context.CourseRegistrations
+                        .AnyAsync(r =>
+                            r.StudentId == request.StudentId &&
+                            r.CourseSectionId == request.CourseSectionId &&
+                            r.Status == RegistrationStatus.Registered);
+
+                    if (!registrationSaved)
                     {
-                        await _grpcClient.ReleaseSeatAsync(
-                            request.CourseSectionId);
-                    }
-                    catch
-                    {
-                        // Xử lý lỗi hoàn trả chỗ ở bước sau.
+                        try
+                        {
+                            await _grpcClient.ReleaseSeatAsync(
+                                request.CourseSectionId);
+                        }
+                        catch (Exception releaseEx)
+                        {
+                            // Ghi nhận lỗi hoàn trả chỗ để xử lý sau.
+                        }
                     }
                 }
 
@@ -234,6 +258,16 @@ namespace Registration.API.Controllers
                 registration.Status = RegistrationStatus.Cancelled;
 
                 await _context.SaveChangesAsync();
+
+                // 5. Gửi sự kiện hủy đăng ký đến RabbitMQ
+                await _rabbitMQPublisher.PublishRegistrationCancelledAsync(
+                    new RegistrationCancelledEvent
+                    {
+                        RegistrationId = registration.Id,
+                        StudentId = registration.StudentId,
+                        CourseSectionId = registration.CourseSectionId,
+                        CancelledAt = DateTime.UtcNow
+                    });
 
                 return Ok(new
                 {

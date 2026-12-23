@@ -1,3 +1,4 @@
+
 using Registration.API.Services;
 using Microsoft.EntityFrameworkCore;
 using Registration.API.Data;
@@ -5,13 +6,31 @@ using Registration.API.Data;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
-
 builder.Services.AddControllers();
+
+// Cấu hình CORS cho Frontend
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("FrontendPolicy", policy =>
+    {
+        policy.WithOrigins("http://localhost:5500")
+              .AllowAnyHeader()
+              .AllowAnyMethod();
+    });
+});
+
+// Đăng ký gRPC Client
 builder.Services.AddSingleton<CourseCapacityGrpcClient>();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+
+// Đăng ký RabbitMQ Publisher
+builder.Services.AddSingleton<RabbitMQPublisher>();
+
+// OpenAPI
 builder.Services.AddOpenApi();
 
+// Database configuration
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+
 if (string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
@@ -23,6 +42,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 
 var app = builder.Build();
 
+// Apply database migrations
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -34,6 +54,9 @@ if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
+
+// Cho phép Frontend gọi Registration API
+app.UseCors("FrontendPolicy");
 
 app.UseHttpsRedirection();
 
